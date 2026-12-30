@@ -138,6 +138,9 @@ func volumesToRestore(ctx context.Context, api *client.Client, path, application
 	if err := api.Do(ctx, "GET", path+"/volumes", nil, &volumes); err != nil {
 		return nil, err
 	}
+	if every && volumes.Truncated {
+		return nil, errors.New("the volume list is incomplete: instead of --latest, name each volume with --from VOLUME=BACKUP_ID")
+	}
 	stored := map[string]string{}
 	for _, one := range volumes.Items {
 		if one.Application != nil && one.Application.Name == application && one.DetachedAt == nil {

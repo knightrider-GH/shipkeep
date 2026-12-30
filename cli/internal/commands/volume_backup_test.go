@@ -135,6 +135,40 @@ func TestVolumesAreRestoredOnTheNameOfTheirApplication(t *testing.T) {
 	}
 }
 
+func TestVolumeRestoreNeedsACompleteListOnlyForLatest(t *testing.T) {
+	t.Parallel()
+	restore := base + "/applications/" + app1 + "/volumes/restore"
+	inventory := volumeList{Truncated: true, Items: []volume{
+		{ID: volume1, Name: "uploads", Application: &named{"files"}},
+	}}
+	routes := map[string][]any{
+		"GET " + base + "/volumes": {inventory},
+		"POST " + restore:          {queuedDeployment{Deployment: deployment{ID: dep1, State: "pending"}}},
+	}
+	wantReads := []string{"GET " + base + "/applications", "GET " + base + "/volumes"}
+	for _, extra := range [][]string{{"--latest"}, {"--latest", "--from", "uploads=" + backup1}} {
+		h := volumesServer(t, routes)
+		args := volumeCommand("restore files", "--confirm", "files", "--no-wait")
+		code := h.run(append(args, extra...)...)
+		if code == 0 || !strings.Contains(h.err.String(), "incomplete") || !strings.Contains(h.err.String(), "--from VOLUME=BACKUP_ID") {
+			t.Errorf("%v: exit %d: %s", extra, code, h.err.String())
+		}
+		if !reflect.DeepEqual(h.requests, wantReads) {
+			t.Errorf("%v: requests = %v, want %v", extra, h.requests, wantReads)
+		}
+	}
+
+	h := volumesServer(t, routes)
+	args := volumeCommand("restore files", "--from", "uploads="+backup1, "--confirm", "files", "--no-wait")
+	if code := h.run(args...); code != 0 {
+		t.Fatalf("explicit restore: exit %d: %s", code, h.err.String())
+	}
+	want := map[string]any{"confirmation": "tk", "volumes": []any{map[string]any{"name": "uploads", "backupId": backup1}}}
+	if sent := sentTo(t, h, restore); !reflect.DeepEqual(sent, want) {
+		t.Errorf("explicit restore: sent = %v, want %v", sent, want)
+	}
+}
+
 func TestARestoreOfVolumesSaysWhyItWasRefused(t *testing.T) {
 	t.Parallel()
 	h := restoreServer(t, refusal{"code": "volumes_left_behind", "detail": "On another server, the application would start without cache: give a backup of every volume it has."})
